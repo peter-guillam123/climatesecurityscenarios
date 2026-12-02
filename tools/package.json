@@ -1,0 +1,22 @@
+{
+  "name": "climatesecurityscenarios-tools",
+  "private": true,
+  "type": "module",
+  "description": "One-off scripts that prepare the map data and the vendored map library. The site itself has no build step.",
+  "scripts": {
+    "data": "node build-data.mjs",
+    "vendor": "esbuild vendor-entry.mjs --bundle --format=esm --minify --outfile=../vendor/geo.js"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0",
+    "d3-array": "^3.2.5",
+    "d3-geo": "^3.1.2",
+    "esbuild": "^0.28.2",
+    "polygon-clipping": "^0.15.7",
+    "topojson-client": "^3.1.0",
+    "topojson-simplify": "^3.0.3",
+    "world-atlas": "^2.0.2"
+  }
+}
