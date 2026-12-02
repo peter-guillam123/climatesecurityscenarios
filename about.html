@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>About · The year is 2031</title>
+  <meta name="description" content="What this playable scenario is, what comes from the report and what doesn't, and a diary of how it was built.">
+  <meta name="theme-color" content="#05090d">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b2231'/%3E%3Cpath d='M6 22c5-1 7-6 11-9s7-3 9-2' fill='none' stroke='%23ff963c' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body class="page">
+  <div class="page-wrap">
+    <nav class="page-top" aria-label="Site">
+      <a href="index.html">← Back to 2031</a>
+      <a href="https://www.scri.org.uk/resilience-games" rel="noopener">The report</a>
+    </nav>
+
+    <main>
+      <p class="kicker">About</p>
+      <h1>A room full of experts, minus the room and the experts</h1>
+      <p class="standfirst">This is a ten-minute, one-person version of an exercise that normally needs a facilitator and a table of people who know what they are talking about. I made it because I read the report and wanted to sit in the chair.</p>
+
+      <h2>What it is</h2>
+      <p>In late 2026 the Strategic Climate Risks Initiative, the University of Exeter and the UCL Climate Action Unit ran a set of scenario exercises. They put security experts, policymakers and humanitarians in a room, told them it was 2031 and that the Atlantic current which keeps Europe mild was failing, and asked them what they would do. They call it a resilience game. Their report on what happened is <a href="https://www.scri.org.uk/resilience-games" rel="noopener"><cite>Gaming Overshoot</cite></a>.</p>
+      <p>This page turns the report's scenario into something you can play. You get the same briefings, in the same three rounds, and make a handful of calls along the way. Then a debrief sets your calls against what the real participants found.</p>
+      <p>It is unofficial. The authors did not make it and have not endorsed it. If anything here is wrong, that is my doing, not theirs.</p>
+
+      <h2>What it is not</h2>
+      <p>It is not a prediction. The authors built a worst case on purpose, to stress-test responses, and they say so on nearly every page. The label at the bottom of the screen says so too, and stays there for the whole scenario.</p>
+      <p>It is not a simulation either. You cannot win, and nothing you choose changes what the ocean does. That was a decision, and the reason is below.</p>
+
+      <h2>Why there is no score</h2>
+      <p>My first thought was a proper game: budgets, turns, a hidden tipping point, several endings. The trouble is that the report has no model behind it and records no individual game. The workshops ran under the Chatham House rule, so what survives is the storyline and eight general insights. A game that worked out whether you saved the Atlantic would have to run on rules and numbers I had made up, and a made-up number about the climate has a way of being quoted later as if it were real.</p>
+      <p>So the choices here are real choices, and the answer to each one is what the people in the real rooms found. You never learn where the tipping point was. Nobody in the scenario does either, which is rather the point of it.</p>
+
+      <h2>What comes from the report, and what is mine</h2>
+      <p>Quoted word for word from the report:</p>
+      <ul class="plain">
+        <li>both expert briefings, and the four steps of the conveyor</li>
+        <li>the task set for each round</li>
+        <li>every line in the two impact briefings, and the intensity ratings</li>
+        <li>the labels and captions on the tipping point graph</li>
+        <li>how society reacts once the news gets out</li>
+        <li>the six no-regret options and what each one does</li>
+        <li>the headings of the eight insights, and all 27 recommendations</li>
+      </ul>
+      <p>Mine:</p>
+      <ul class="plain">
+        <li>the copy that links it all together</li>
+        <li>the five questions you are asked. The report describes the tasks participants were given, not multiple-choice questions, so I wrote ones that lead to its findings. The first, about who runs the task force, is the most invented, and the game owns up to that when you reach it.</li>
+        <li>the summaries of each insight, which follow the report closely but are not its words</li>
+        <li>the one-word labels on the reactions, and the names “world A” and “world B” on the graph</li>
+      </ul>
+      <p>Drawn from the report, with some licence:</p>
+      <ul class="plain">
+        <li><strong>The regions.</strong> I traced them by eye from the report's two maps. They are rough there and rough here.</li>
+        <li><strong>The current.</strong> The route on the globe is a simplified conveyor, after the report's figure. The particles are decoration: they thin out and slow down as the scenario's AMOC weakens, but they are not a measurement of anything.</li>
+        <li><strong>The strength gauge.</strong> The scenario gives two figures, against a baseline of 17 sverdrups: 30% weaker by 2050 and 80% weaker by 2100. The gauge shows those. For 2031 the report gives no number, so the bar has none.</li>
+        <li><strong>The tipping point graph.</strong> A schematic in the report, and a schematic here. The lines are not data.</li>
+        <li><strong>The El Niño.</strong> The warm patch in the Pacific is an illustration.</li>
+      </ul>
+
+      <h2>How it's made</h2>
+      <p>I am not a programmer. I build by describing what I want and letting Claude, Anthropic's AI model, do the typing. The report's own small print says the authors used Claude to help draw their impact maps, so there is something a little circular about asking it to draw them again on a globe.</p>
+      <p>The page is plain HTML, CSS and JavaScript with no build step. The globe is drawn on a canvas with d3-geo, using Natural Earth map data. The fonts are Instrument Serif and IBM Plex. Everything is served from this site: no trackers, no cookies, and no calls to anyone else's servers. Your choices are kept in your browser for the length of the visit and go no further.</p>
+      <p>It works by keyboard and with a screen reader. Everything on the globe is also in the text beside it, so nothing depends on being able to see or steer the map. If your device asks for less motion, the particles stop and the transitions are cut.</p>
+
+      <h2>Credit</h2>
+      <p>Laybourn L, Cox T, Abrams J F, Milkoreit M, Jonusas D, De Meyer K (2026) <cite>Gaming Overshoot: Insights from scenario exercising acute climate-security risks.</cite> <a href="https://www.scri.org.uk/resilience-games" rel="noopener">scri.org.uk/resilience-games</a>. Used under the <a href="https://creativecommons.org/licenses/by-nc/4.0/" rel="noopener license">Creative Commons Attribution-NonCommercial 4.0</a> licence. This retelling is non-commercial.</p>
+      <p>The authors have also published a guide to building exercises like theirs, <cite>Designing Games for Overshoot</cite>, at the same address. If you have a room and some experts, use that instead of this.</p>
+
+      <h2>Diary</h2>
+      <div class="diary">
+        <article class="milestone">
+          <time datetime="2026-12-02">2 December 2026</time><span class="badge">Milestone</span>
+          <h3>First playable version</h3>
+          <p>Built the whole thing in a day: the globe with the current flowing across it, the three rounds, the debrief and the recommendations.</p>
+          <p>The decision that shaped it was dropping the idea of a full simulation in favour of joining the task force. Once the game stopped trying to compute an outcome, each screen had a clearer job: show the briefing the participants saw, ask for a call, move on.</p>
+          <p>Two things I am pleased with. The tipping point graph puts the report's two charts side by side with one control, so you can see for yourself that the same decision matters in one world and is useless in the other. And the card sort in round three makes you file six proposals under protect or prevent before telling you that every one of them is both, which is how the participants found it out too.</p>
+          <p>One thing I am less sure of. A globe can only show half the world at once, where the report's flat maps show all of it. The globe turns slowly and flies to whichever region you pick, and the list beside it has every region, but a flat map may yet be the better answer.</p>
+        </article>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
