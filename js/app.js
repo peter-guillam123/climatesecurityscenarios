@@ -256,7 +256,7 @@ document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target;
   if (e.key === 'Enter') {
-    if (t.closest && t.closest('button, a, input, select, textarea, summary, [contenteditable]')) return;
+    if (t.closest && t.closest('button, a, input:not([type=radio]), select, textarea, summary, [contenteditable]')) return;
     if (primary) primary.click();
     return;
   }

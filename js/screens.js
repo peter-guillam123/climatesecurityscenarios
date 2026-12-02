@@ -254,7 +254,7 @@ function cardSort(ctx) {
   const summary = () => {
     const protect = picks.filter((x) => x === 'protect').length;
     wrap.replaceChildren(
-      h('p', { class: 'sort-result' }, `You filed ${protect} under protect and ${picks.length - protect} under prevent. All six belong in both.`),
+      h('p', { class: 'sort-result', tabindex: '-1' }, `You filed ${protect} under protect and ${picks.length - protect} under prevent. All six belong in both.`),
       h(
         'table',
         { class: 'nr-table' },
@@ -627,7 +627,7 @@ export const SCREENS = [
     render: () => [
       ...head('The scenario begins', 'The year is 2031'),
       p('Global heating has definitively surpassed 1.5°C.', 'lede'),
-      p('The years before went as badly as forecast. Heat extremes kept climbing, pushed on by an unprecedented El Niño in 2026/27 that brought food shocks around the world. All the while, states competed over critical resources and technologies.'),
+      p('The years before went as badly as forecast. Heat extremes kept climbing, partly driven by an unprecedented El Niño in 2026/27 that brought food shocks around the world. All the while, states competed over critical resources and technologies.'),
       p('Such trends were expected. What came next was not.'),
       timeline(1),
     ],
