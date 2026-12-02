@@ -459,6 +459,28 @@ function insightScreen(ins, i) {
   };
 }
 
+// --- Your file, shown at the end -------------------------------------------
+function taskForceFile(state) {
+  const sorted = state.sort.length === NO_REGRET.length;
+  const protect = state.sort.filter((x) => x === 'protect').length;
+  const mid = REGIONS.filter((r) => r.mid).length;
+  const rows = [
+    ['Task force led by', answer(state, 'lead')],
+    ['Expected the worst to land on', answer(state, 'guess')],
+    ['Most worried about', answer(state, 'worry')],
+    ['Put the weight on', answer(state, 'call')],
+    ['Proposals filed', sorted ? `${protect} protect, ${NO_REGRET.length - protect} prevent. All six were both.` : null],
+    ['Strategy big enough?', answer(state, 'enough')],
+    ['Briefings read', `${state.read.mid.length} of ${mid} for mid-century, ${state.read.end.length} of ${REGIONS.length} for the century’s end`],
+  ];
+  return h(
+    'section',
+    { class: 'file', 'aria-labelledby': 'file-title' },
+    h('div', { class: 'file-head' }, h('h3', { id: 'file-title' }, 'Your task force file'), h('span', null, 'Closed 2031')),
+    h('dl', null, rows.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { class: v ? '' : 'none' }, v || 'No call made')))),
+  );
+}
+
 // --- The recommendations ---------------------------------------------------
 function recsExplorer(ctx) {
   const f = ctx.state.recFilter;
@@ -538,7 +560,7 @@ export const SCREENS = [
         h('a', { href: REPORT.url, rel: 'noopener' }, h('cite', null, REPORT.title)),
         ', a report on scenario exercises run in late 2026 by the Strategic Climate Risks Initiative, the University of Exeter and the UCL Climate Action Unit. The scenario is a worst case, written to test responses. It is not a prediction.',
       ),
-      ctx.state.last && ctx.state.last !== 'title'
+      ctx.state.last && ctx.state.last !== 'end'
         ? h('p', { class: 'resume' }, h('a', { href: `#/${ctx.state.last}` }, 'Pick up where you left off'))
         : null,
     ],
@@ -925,6 +947,7 @@ export const SCREENS = [
     render: (ctx) => [
       ...head('The end', 'That’s the exercise'),
       quote('The past is no longer a useful guide to what comes next. Exercising plausible futures can help realise a better one.', 'The report’s last lines'),
+      taskForceFile(ctx.state),
       p('The real thing is played in a room, in role, with a facilitator and other people to argue with. If this ten-minute version left you wanting that, the authors have published a guide to building your own, Designing Games for Overshoot, alongside the report.'),
       h(
         'p',

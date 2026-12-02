@@ -46,12 +46,16 @@ globe.load().catch(() => document.body.classList.add('no-globe'));
 
 // --- Where the globe sits for each kind of screen --------------------------
 const HUD_H = () => (window.innerWidth < 900 ? 52 : 60);
+const isShort = (w, h) => w < 900 && h < 520;
 const LAYOUTS = {
   hero: (w, h) =>
-    w < 900
+    isShort(w, h)
+      ? LAYOUTS.wide(w, h)
+      : w < 900
       ? { cx: w / 2, cy: HUD_H() + h * 0.19, r: Math.min(w * 0.42, h * 0.17) }
       : { cx: w * 0.7, cy: h * 0.52, r: Math.min(w * 0.27, h * 0.39) },
   side: (w, h) => {
+    if (isShort(w, h)) return LAYOUTS.wide(w, h);
     if (w < 900) return { cx: w / 2, cy: HUD_H() + h * 0.165, r: Math.min(w * 0.4, h * 0.15) };
     const panel = Math.min(580, Math.max(420, w * 0.42)) + Math.max(24, w * 0.04);
     return { cx: (panel + w) / 2, cy: h * 0.52, r: Math.min((w - panel) * 0.4, h * 0.37) };
@@ -213,7 +217,8 @@ function show(id, { focus = true } = {}) {
   const screen = byId.get(id) || byId.get('title');
   const first = current === null;
   current = screen;
-  state.last = screen.id;
+  // Remember the place, so the title screen can offer a way back to it.
+  if (screen.id !== 'title') state.last = screen.id;
   save();
 
   document.body.dataset.layout = screen.layout;
@@ -246,11 +251,24 @@ const fromHash = () => location.hash.replace(/^#\/?/, '') || 'title';
 window.addEventListener('hashchange', () => show(fromHash()));
 
 // Enter moves on, unless you are on a control that uses Enter itself.
+// A, B, C and D pick the matching answer when a question is on screen.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target;
-  if (t.closest && t.closest('button, a, input, select, textarea, summary, [contenteditable]')) return;
-  if (primary) primary.click();
+  if (e.key === 'Enter') {
+    if (t.closest && t.closest('button, a, input, select, textarea, summary, [contenteditable]')) return;
+    if (primary) primary.click();
+    return;
+  }
+  if (/^[a-d]$/i.test(e.key)) {
+    if (t.closest && t.closest('input:not([type=radio]), select, textarea, [contenteditable]')) return;
+    const radios = stage.querySelectorAll('fieldset.choice input[type=radio]');
+    const pick = radios[e.key.toLowerCase().charCodeAt(0) - 97];
+    if (pick) {
+      pick.focus({ preventScroll: true });
+      pick.click();
+    }
+  }
 });
 
 show(fromHash(), { focus: false });
