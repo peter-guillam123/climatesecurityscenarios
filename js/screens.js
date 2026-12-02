@@ -445,7 +445,7 @@ function insightScreen(ins, i) {
         'nav',
         { class: 'insight-nav', 'aria-label': 'The eight insights' },
         INSIGHTS.map((x, n) =>
-          h('a', { href: `#/insight-${n + 1}`, class: n === i ? 'on' : '', 'aria-current': n === i ? 'step' : null, 'aria-label': `Insight ${n + 1}: ${x.title}` }, x.n),
+          h('a', { href: `#insight-${n + 1}`, class: n === i ? 'on' : '', 'aria-current': n === i ? 'step' : null, 'aria-label': `Insight ${n + 1}: ${x.title}` }, x.n),
         ),
       ),
       ...head(`Insight ${ins.n} of viii`, ins.title),
@@ -561,7 +561,7 @@ export const SCREENS = [
         ', a report on scenario exercises run in late 2026 by the Strategic Climate Risks Initiative, the University of Exeter and the UCL Climate Action Unit. The scenario is a worst case, written to test responses. It is not a prediction.',
       ),
       ctx.state.last && ctx.state.last !== 'end'
-        ? h('p', { class: 'resume' }, h('a', { href: `#/${ctx.state.last}` }, 'Pick up where you left off'))
+        ? h('p', { class: 'resume' }, h('a', { href: `#${ctx.state.last}` }, 'Pick up where you left off'))
         : null,
     ],
     extraActions: () => h('a', { class: 'btn btn-ghost', href: 'about.html', 'aria-label': 'About this project' }, 'About'),

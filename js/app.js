@@ -163,7 +163,7 @@ function buildActions(screen) {
   const prev = SCREENS[screen.index - 1];
   const next = SCREENS[screen.index + 1];
   const nav = h('nav', { class: 'actions', 'aria-label': 'Move through the scenario' });
-  if (prev) nav.append(h('a', { class: 'btn btn-back', href: `#/${prev.id}`, 'aria-label': 'Back' }, h('span', { 'aria-hidden': 'true' }, '←'), h('span', { class: 'btn-back-text' }, 'Back')));
+  if (prev) nav.append(h('a', { class: 'btn btn-back', href: `#${prev.id}`, 'aria-label': 'Back' }, h('span', { 'aria-hidden': 'true' }, '←'), h('span', { class: 'btn-back-text' }, 'Back')));
   if (screen.extraActions) nav.append(screen.extraActions(ctxFor(screen)));
   if (next && screen.next !== null) {
     const ready = isReady(screen);
@@ -243,12 +243,19 @@ function show(id, { focus = true } = {}) {
 }
 
 function go(id) {
-  if (location.hash === `#/${id}`) show(id);
-  else location.hash = `#/${id}`;
+  if (location.hash === `#${id}`) show(id);
+  else location.hash = `#${id}`;
 }
 
 const fromHash = () => location.hash.replace(/^#\/?/, '') || 'title';
 window.addEventListener('hashchange', () => show(fromHash()));
+
+// The skip link moves focus without touching the address, which the
+// screens use to know where you are.
+document.querySelector('.skip').addEventListener('click', (e) => {
+  e.preventDefault();
+  (document.getElementById('screen-title') || stage).focus();
+});
 
 // Enter moves on, unless you are on a control that uses Enter itself.
 // A, B, C and D pick the matching answer when a question is on screen.
