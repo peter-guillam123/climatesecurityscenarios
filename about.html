@@ -23,7 +23,7 @@
 
       <h2>What it is</h2>
       <p>In late 2026 the Strategic Climate Risks Initiative, the University of Exeter and the UCL Climate Action Unit ran a set of scenario exercises. They put security experts, policymakers and humanitarians in a room, told them it was 2031 and that the Atlantic current which keeps Europe mild was failing, and asked them what they would do. They call it a resilience game. Their report on what happened is <a href="https://www.scri.org.uk/resilience-games" rel="noopener"><cite>Gaming Overshoot</cite></a>.</p>
-      <p>This page turns the report's scenario into something you can play. You get the same briefings, in the same three rounds, and make a handful of calls along the way. Then a debrief sets your calls against what the real participants found.</p>
+      <p>This page turns the report’s scenario into something you can play. You get the same briefings, in the same three rounds, and make a handful of calls along the way. Then a debrief sets your calls against what the real participants found.</p>
       <p>It is unofficial. The authors did not make it and have not endorsed it. If anything here is wrong, that is my doing, not theirs.</p>
 
       <h2>What it is not</h2>
@@ -54,16 +54,16 @@
       </ul>
       <p>Drawn from the report, with some licence:</p>
       <ul class="plain">
-        <li><strong>The regions.</strong> I traced them by eye from the report's two maps. They are rough there and rough here.</li>
-        <li><strong>The current.</strong> The route on the globe is a simplified conveyor, after the report's figure. The particles are decoration: they thin out and slow down as the scenario's AMOC weakens, but they are not a measurement of anything.</li>
+        <li><strong>The regions.</strong> I traced them by eye from the report’s two maps. They are rough there and rough here.</li>
+        <li><strong>The current.</strong> The route on the globe is a simplified conveyor, after the report’s figure. The particles are decoration: they thin out and slow down as the scenario’s AMOC weakens, but they are not a measurement of anything.</li>
         <li><strong>The strength gauge.</strong> The scenario gives two figures, against a baseline of 17 sverdrups: 30% weaker by 2050 and 80% weaker by 2100. The gauge shows those. For 2031 the report gives no number, so the bar has none.</li>
         <li><strong>The tipping point graph.</strong> A schematic in the report, and a schematic here. The lines are not data.</li>
         <li><strong>The El Niño.</strong> The warm patch in the Pacific is an illustration.</li>
       </ul>
 
-      <h2>How it's made</h2>
-      <p>I am not a programmer. I build by describing what I want and letting Claude, Anthropic's AI model, do the typing. The report's own small print says the authors used Claude to help draw their impact maps, so there is something a little circular about asking it to draw them again on a globe.</p>
-      <p>The page is plain HTML, CSS and JavaScript with no build step. The globe is drawn on a canvas with d3-geo, using Natural Earth map data. The fonts are Instrument Serif and IBM Plex. Everything is served from this site: no trackers, no cookies, and no calls to anyone else's servers. Your choices are kept in your browser for the length of the visit and go no further.</p>
+      <h2>How it’s made</h2>
+      <p>I am not a programmer. I build by describing what I want and letting Claude, Anthropic’s AI model, do the typing. The report’s own small print says the authors used Claude to help draw their impact maps, so there is something a little circular about asking it to draw them again on a globe.</p>
+      <p>The page is plain HTML, CSS and JavaScript with no build step. The globe is drawn on a canvas with d3-geo, using Natural Earth map data. The fonts are Instrument Serif and IBM Plex. Everything is served from this site: no trackers, no cookies, and no calls to anyone else’s servers. Your choices are kept in your browser for the length of the visit and go no further.</p>
       <p>It works by keyboard and with a screen reader. Everything on the globe is also in the text beside it, so nothing depends on being able to see or steer the map. If your device asks for less motion, the particles stop and the transitions are cut.</p>
 
       <h2>Credit</h2>
@@ -77,8 +77,9 @@
           <h3>First playable version</h3>
           <p>Built the whole thing in a day: the globe with the current flowing across it, the three rounds, the debrief and the recommendations.</p>
           <p>The decision that shaped it was dropping the idea of a full simulation in favour of joining the task force. Once the game stopped trying to compute an outcome, each screen had a clearer job: show the briefing the participants saw, ask for a call, move on.</p>
-          <p>Two things I am pleased with. The tipping point graph puts the report's two charts side by side with one control, so you can see for yourself that the same decision matters in one world and is useless in the other. And the card sort in round three makes you file six proposals under protect or prevent before telling you that every one of them is both, which is how the participants found it out too.</p>
-          <p>One thing I am less sure of. A globe can only show half the world at once, where the report's flat maps show all of it. The globe turns slowly and flies to whichever region you pick, and the list beside it has every region, but a flat map may yet be the better answer.</p>
+          <p>Two things I am pleased with. The tipping point graph puts the report’s two charts side by side with one control, so you can see for yourself that the same decision matters in one world and is useless in the other. And the card sort in round three makes you file six proposals under protect or prevent before telling you that every one of them is both, which is how the participants found it out too.</p>
+          <p>One thing went wrong on the way. The first globe looked fine on a laptop and crawled on a slow phone, because it redrew every coastline with a general-purpose mapping library each time the world turned. The map drawing was rewritten to do only what a globe needs. On a test browser throttled to behave like a slow phone, the turning map went from 3 frames a second to 11. A real phone has a graphics chip and should do much better, but I have not yet tried it on one.</p>
+          <p>One thing I am less sure of. A globe can only show half the world at once, where the report’s flat maps show all of it. The globe turns slowly and flies to whichever region you pick, and the list beside it has every region, but a flat map may yet be the better answer.</p>
         </article>
       </div>
     </main>

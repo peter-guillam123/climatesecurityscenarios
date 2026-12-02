@@ -1,18 +1,11 @@
 // The globe: a canvas world with the Atlantic current flowing across it.
-// Three stacked canvases, so the expensive land layer is only redrawn when
-// the view changes and the moving particles stay cheap.
+//
+// Three stacked canvases: land, regions, and moving things. The land is only
+// redrawn when the view changes. Shapes are stored as points on a unit
+// sphere and turned with a few multiplications per point, which is far
+// cheaper than a general map projection and keeps phones comfortable.
 
-import {
-  geoOrthographic,
-  geoPath,
-  geoGraticule10,
-  geoArea,
-  geoContains,
-  geoInterpolate,
-  feature,
-  mesh,
-  merge,
-} from '../vendor/geo.js';
+import { geoContains, geoInterpolate, mesh, merge } from '../vendor/geo.js';
 
 const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -80,6 +73,8 @@ const PATHS = [
 
 const WARM_RAMP = [[255, 112, 48], [255, 150, 60], [255, 190, 96], [255, 214, 150]];
 const COLD_RAMP = [[150, 222, 255], [104, 190, 255], [72, 156, 245], [58, 128, 225]];
+const RAMP_STEPS = 6;
+const ALPHA_STEPS = 4;
 
 // The warm water in the Pacific during an El Niño: a tongue that reaches
 // west from South America along the equator. Drawn as nested layers so it
@@ -103,7 +98,7 @@ function elninoLayers(count = 7) {
       north.push([lon, mid + half * taper + wave]);
       south.push([lon, mid - half * 1.12 * taper + wave * 0.6]);
     }
-    layers.push([...north, ...south.reverse()]);
+    layers.push({ type: 'Polygon', coordinates: [[...north, ...south.reverse()]] });
   }
   return layers;
 }
@@ -123,6 +118,21 @@ function chaikin(points, rounds = 2) {
   return pts;
 }
 
+function graticule() {
+  const lines = [];
+  for (let lon = -180; lon < 180; lon += 20) {
+    const line = [];
+    for (let lat = -80; lat <= 80; lat += 4) line.push([lon, lat]);
+    lines.push(line);
+  }
+  for (let lat = -80; lat <= 80; lat += 20) {
+    const line = [];
+    for (let lon = -180; lon <= 180; lon += 4) line.push([lon, lat]);
+    lines.push(line);
+  }
+  return { type: 'MultiLineString', coordinates: lines };
+}
+
 const PINS = {
   northAtlantic: [-35, 53],
   europe: [10, 50.5],
@@ -134,11 +144,35 @@ const PINS = {
   southAmerica: [-55, -22],
 };
 
-function rewindPolygon(coords) {
-  const ring = [...coords, coords[0]];
-  const poly = { type: 'Polygon', coordinates: [ring] };
-  if (geoArea(poly) > 2 * Math.PI) ring.reverse();
-  return poly;
+// --- Shapes as points on a sphere -----------------------------------------
+function toXYZ(coords) {
+  const out = new Float32Array(coords.length * 3);
+  for (let i = 0; i < coords.length; i++) {
+    const l = coords[i][0] * RAD;
+    const p = coords[i][1] * RAD;
+    const c = Math.cos(p);
+    out[i * 3] = c * Math.cos(l);
+    out[i * 3 + 1] = c * Math.sin(l);
+    out[i * 3 + 2] = Math.sin(p);
+  }
+  return out;
+}
+
+// Turn a GeoJSON geometry into rings (closed) or lines (open) of xyz points.
+function prepare(geometry) {
+  const g = geometry.geometry || geometry;
+  let parts;
+  let closed = true;
+  if (g.type === 'Polygon') parts = g.coordinates;
+  else if (g.type === 'MultiPolygon') parts = g.coordinates.flat();
+  else if (g.type === 'LineString') { parts = [g.coordinates]; closed = false; }
+  else { parts = g.coordinates; closed = false; }
+  let longest = 0;
+  const rings = parts.map((r) => {
+    longest = Math.max(longest, r.length);
+    return toXYZ(r);
+  });
+  return { rings, closed, longest };
 }
 
 // Smooth a list of points into an even run of samples, with the sideways
@@ -190,7 +224,7 @@ function buildPath(points, count = 240) {
     nLon[i] = -ty / len / (c || 1);
     nLat[i] = tx / len;
   }
-  return { lon, lat, nLon, nLat, count, length: total };
+  return { lon, lat, nLon, nLat, count };
 }
 
 function makeCanvas(host, name) {
@@ -212,10 +246,6 @@ export class Globe {
     this.mctx = this.mid.getContext('2d');
     this.fctx = this.fx.getContext('2d');
 
-    this.projection = geoOrthographic().clipAngle(90).precision(0.5);
-    this.bpath = geoPath(this.projection, this.bctx);
-    this.mpath = geoPath(this.projection, this.mctx);
-
     // Numbers that glide towards their targets.
     this.cur = {
       zoom: 1, strength: 1, currents: 0, frost: 0, elnino: 0, impacts: 0, era: 0, markers: 0,
@@ -229,16 +259,30 @@ export class Globe {
     this.activeMarker = null;
     this.interactive = false;
     this.markers = [];
+    this.labels = {};
     this.layoutFn = (w, h) => ({ cx: w / 2, cy: h / 2, r: Math.min(w, h) * 0.38 });
     this.onSelect = null;
     this.ready = false;
     this.dirty = true;
+    this.wasMoving = false;
     this.time = 0;
     this.last = 0;
+    this.frameNo = 0;
+    this.frameMs = 16;
+    // The view as last drawn. Everything on screen is placed with this.
+    this.v = { ex: 0, ey: 1, nx: 0, ny: 0, nz: 1, ox: 1, oy: 0, oz: 0, cx: 0, cy: 0, R: 100 };
+    this.scratch = new Float32Array(3 * 4096);
 
     this.paths = PATHS.map((p) => ({ ...p, geom: buildPath(p.points) }));
     this.particles = [];
-    this.elnino = elninoLayers().map(rewindPolygon);
+    this.buckets = Array.from({ length: 2 * RAMP_STEPS * ALPHA_STEPS }, () => []);
+    this.rampCss = [WARM_RAMP, COLD_RAMP].map((ramp) =>
+      Array.from({ length: RAMP_STEPS }, (_, i) => {
+        const f = (i / (RAMP_STEPS - 1)) * (ramp.length - 1);
+        const k = Math.min(ramp.length - 2, f | 0);
+        return mixRgb(ramp[k], ramp[k + 1], f - k);
+      }),
+    );
 
     this._resize = this._resize.bind(this);
     this._frame = this._frame.bind(this);
@@ -253,11 +297,18 @@ export class Globe {
       fetch('data/regions.json').then((r) => r.json()),
     ]);
     const countries = world.objects.countries;
-    this.land = merge(world, countries.geometries);
-    this.borders = mesh(world, countries, (a, b) => a !== b);
-    this.graticule = geoGraticule10();
     regions.usEastCoast.geometry.coordinates = chaikin(regions.usEastCoast.geometry.coordinates, 3);
     this.regions = regions;
+
+    this.shapes = {
+      land: prepare(merge(world, countries.geometries)),
+      borders: prepare(mesh(world, countries, (a, b) => a !== b)),
+      graticule: prepare(graticule()),
+      elnino: elninoLayers().map(prepare),
+    };
+    for (const [id, f] of Object.entries(regions)) this.shapes[id] = prepare(f);
+    const longest = Math.max(...Object.values(this.shapes).flat().map((s) => s.longest));
+    this.scratch = new Float32Array(3 * (longest + 4));
 
     // Points inside Europe that twinkle during the cold snap.
     this.frostPoints = [];
@@ -279,7 +330,7 @@ export class Globe {
   setLayout(fn, instant = false) {
     this.layoutFn = fn;
     const t = fn(this.w, this.h);
-    this._to({ cx: t.cx, cy: t.cy, r: t.r }, instant ? 0 : 1300);
+    this._to({ cx: t.cx, cy: t.cy, r: t.r }, instant || this.reduced ? 0 : 1300);
   }
 
   // Move the world to a new state. Anything left out stays as it is.
@@ -341,13 +392,14 @@ export class Globe {
   }
 
   _seedParticles() {
-    const total = this.w < 700 ? 300 : 560;
+    const total = this.w < 700 ? 280 : 540;
     this.particles = [];
     for (const path of this.paths) {
       const n = Math.round(total * path.share);
       for (let i = 0; i < n; i++) {
         this.particles.push({
           path,
+          warm: path.tone === 'warm',
           u: Math.random(),
           off: (Math.random() * 2 - 1) * (0.35 + Math.random() * 0.65),
           speed: 0.75 + Math.random() * 0.55,
@@ -386,7 +438,7 @@ export class Globe {
       this.dirty = true;
       el.style.cursor = 'grabbing';
     });
-    const up = (e) => {
+    el.addEventListener('pointerup', (e) => {
       if (!down) return;
       const wasDrag = down.moved;
       down = null;
@@ -394,15 +446,13 @@ export class Globe {
         const id = this._hit(e.clientX, e.clientY);
         if (id && this.onSelect) this.onSelect(id);
       }
-    };
-    el.addEventListener('pointerup', up);
+    });
     el.addEventListener('pointercancel', () => { down = null; });
   }
 
   _regionList() {
-    const end = this.cur.era > 0.5;
     const ids = ['northAtlantic', 'europe', 'usEastCoast', 'centralAmerica', 'westCentralAfrica', 'southAsia', 'southAmerica'];
-    if (end) ids.push('eastAsia');
+    if (this.cur.era > 0.5) ids.push('eastAsia');
     return ids;
   }
 
@@ -411,22 +461,29 @@ export class Globe {
     return this.regions[id];
   }
 
+  // Which region, if any, is under this point on the screen?
   _hit(x, y) {
     if (!this.ready || this.cur.impacts < 0.5) return null;
-    const scale = this.cur.r * this.cur.zoom;
-    if (Math.hypot(x - this.cur.cx, y - this.cur.cy) > scale) return null;
+    const v = this.v;
+    const X = (x - v.cx) / v.R;
+    const Y = -(y - v.cy) / v.R;
+    const d2 = X * X + Y * Y;
+    if (d2 > 1) return null;
     const ids = this._regionList();
     let best = null;
     let bestD = 26;
+    const pt = [0, 0, 0];
     for (const id of ids) {
-      const p = this._project(PINS[id][0], PINS[id][1]);
-      if (!p) continue;
-      const d = Math.hypot(p[0] - x, p[1] - y);
+      if (!this._project(PINS[id][0], PINS[id][1], pt)) continue;
+      const d = Math.hypot(pt[0] - x, pt[1] - y);
       if (d < bestD) { bestD = d; best = id; }
     }
     if (best) return best;
-    const ll = this.projection.invert([x, y]);
-    if (!ll) return null;
+    const Z = Math.sqrt(1 - d2);
+    const px = X * v.ex + Y * v.nx + Z * v.ox;
+    const py = X * v.ey + Y * v.ny + Z * v.oy;
+    const pz = Y * v.nz + Z * v.oz;
+    const ll = [Math.atan2(py, px) / RAD, Math.asin(clamp(pz, -1, 1)) / RAD];
     for (const id of ids) {
       const f = this._feature(id);
       if (f.geometry.type !== 'LineString' && geoContains(f, ll)) return id;
@@ -434,63 +491,192 @@ export class Globe {
     return null;
   }
 
-  // Fast projection for particles and pins. Returns null on the far side.
+  // Fix the view for this frame: which way is east, north and out.
   _prep() {
-    this._l0 = this.center[0] * RAD;
+    const l0 = this.center[0] * RAD;
     const p0 = this.center[1] * RAD;
-    this._sp = Math.sin(p0);
-    this._cp = Math.cos(p0);
-    this._R = this.cur.r * this.cur.zoom;
+    const v = this.v;
+    v.ex = -Math.sin(l0);
+    v.ey = Math.cos(l0);
+    v.nx = -Math.sin(p0) * Math.cos(l0);
+    v.ny = -Math.sin(p0) * Math.sin(l0);
+    v.nz = Math.cos(p0);
+    v.ox = Math.cos(p0) * Math.cos(l0);
+    v.oy = Math.cos(p0) * Math.sin(l0);
+    v.oz = Math.sin(p0);
+    v.cx = this.cur.cx;
+    v.cy = this.cur.cy;
+    v.R = this.cur.r * this.cur.zoom;
   }
 
+  // Place one point. Returns null when it is on the far side.
   _project(lon, lat, out) {
-    const l = lon * RAD - this._l0;
+    const v = this.v;
+    const l = lon * RAD;
     const p = lat * RAD;
-    const cp = Math.cos(p);
-    const sp = Math.sin(p);
-    const cl = Math.cos(l);
-    const cosc = this._sp * sp + this._cp * cp * cl;
-    if (cosc < 0.02) return null;
-    const x = this.cur.cx + this._R * cp * Math.sin(l);
-    const y = this.cur.cy - this._R * (this._cp * sp - this._sp * cp * cl);
-    if (out) { out[0] = x; out[1] = y; out[2] = cosc; return out; }
-    return [x, y, cosc];
+    const c = Math.cos(p);
+    const x = c * Math.cos(l);
+    const y = c * Math.sin(l);
+    const z = Math.sin(p);
+    const depth = x * v.ox + y * v.oy + z * v.oz;
+    if (depth < 0.02) return null;
+    out[0] = v.cx + v.R * (x * v.ex + y * v.ey);
+    out[1] = v.cy - v.R * (x * v.nx + y * v.ny + z * v.nz);
+    out[2] = depth;
+    return out;
+  }
+
+  // Add a shape to the current canvas path. Parts on the far side of the
+  // globe are folded onto its edge, so fills stay correct at the horizon.
+  _trace(ctx, shape, step = 1) {
+    const v = this.v;
+    const t = this.scratch;
+    for (const ring of shape.rings) {
+      const n = ring.length / 3;
+      const s = n > 30 ? step : 1;
+      let m = 0;
+      let any = false;
+      for (let i = 0; i < n; i += s) {
+        const x = ring[i * 3];
+        const y = ring[i * 3 + 1];
+        const z = ring[i * 3 + 2];
+        const d = x * v.ox + y * v.oy + z * v.oz;
+        t[m * 3] = x * v.ex + y * v.ey;
+        t[m * 3 + 1] = x * v.nx + y * v.ny + z * v.nz;
+        t[m * 3 + 2] = d;
+        if (d > 0) any = true;
+        m++;
+      }
+      if (!any) continue;
+
+      if (shape.closed) {
+        let started = false;
+        let lx = 9;
+        let ly = 9;
+        let px = t[(m - 1) * 3];
+        let py = t[(m - 1) * 3 + 1];
+        let pz = t[(m - 1) * 3 + 2];
+        const emit = (x, y) => {
+          const sx = v.cx + v.R * x;
+          const sy = v.cy - v.R * y;
+          if (started) ctx.lineTo(sx, sy);
+          else { ctx.moveTo(sx, sy); started = true; }
+        };
+        for (let i = 0; i < m; i++) {
+          const x = t[i * 3];
+          const y = t[i * 3 + 1];
+          const z = t[i * 3 + 2];
+          if (z > 0 !== pz > 0) {
+            const k = pz / (pz - z);
+            const hx = px + k * (x - px);
+            const hy = py + k * (y - py);
+            const len = Math.hypot(hx, hy) || 1;
+            emit(hx / len, hy / len);
+            lx = hx / len;
+            ly = hy / len;
+          }
+          if (z > 0) emit(x, y);
+          else {
+            const len = Math.hypot(x, y);
+            if (len > 1e-6) {
+              const qx = x / len;
+              const qy = y / len;
+              // Along the edge, a point every couple of degrees is plenty.
+              if ((qx - lx) * (qx - lx) + (qy - ly) * (qy - ly) > 0.0012) {
+                emit(qx, qy);
+                lx = qx;
+                ly = qy;
+              }
+            }
+          }
+          px = x;
+          py = y;
+          pz = z;
+        }
+        ctx.closePath();
+      } else {
+        let pen = false;
+        for (let i = 0; i < m; i++) {
+          const x = t[i * 3];
+          const y = t[i * 3 + 1];
+          const z = t[i * 3 + 2];
+          if (i > 0) {
+            const px = t[(i - 1) * 3];
+            const py = t[(i - 1) * 3 + 1];
+            const pz = t[(i - 1) * 3 + 2];
+            if (z > 0 !== pz > 0) {
+              const k = pz / (pz - z);
+              const hx = px + k * (x - px);
+              const hy = py + k * (y - py);
+              const len = Math.hypot(hx, hy) || 1;
+              const sx = v.cx + (v.R * hx) / len;
+              const sy = v.cy - (v.R * hy) / len;
+              if (pen) ctx.lineTo(sx, sy);
+              else ctx.moveTo(sx, sy);
+              pen = z > 0;
+            }
+          }
+          if (z > 0) {
+            const sx = v.cx + v.R * x;
+            const sy = v.cy - v.R * y;
+            if (pen) ctx.lineTo(sx, sy);
+            else { ctx.moveTo(sx, sy); pen = true; }
+          } else pen = false;
+        }
+      }
+    }
   }
 
   // --- The frame loop -----------------------------------------------------
   _frame(now) {
     requestAnimationFrame(this._frame);
-    const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
+    const elapsed = now - (this.last || now);
+    const dt = Math.min(0.05, elapsed / 1000);
     this.last = now;
+    this.frameNo++;
+    if (elapsed > 0 && elapsed < 250) this.frameMs += (elapsed - this.frameMs) * 0.08;
     if (!this.reduced) this.time += dt;
 
     let moving = false;
+    let ending = false;
     for (const [k, tw] of Object.entries(this.tweens)) {
       const t = clamp((now - tw.t0) / tw.dur, 0, 1);
       this.cur[k] = lerp(tw.from, tw.to, ease(t));
-      if (t >= 1) delete this.tweens[k];
+      if (t >= 1) { delete this.tweens[k]; ending = true; }
       moving = true;
     }
     if (this.centerTween) {
       const t = clamp((now - this.centerTween.t0) / this.centerTween.dur, 0, 1);
       this.center = this.centerTween.interp(ease(t));
-      if (t >= 1) this.centerTween = null;
-      moving = true;
-    } else if (this.spin) {
-      this.center = [((this.center[0] + dt * 5 + 540) % 360) - 180, this.center[1]];
+      if (t >= 1) { this.centerTween = null; ending = true; }
       moving = true;
     }
 
-    if (moving || this.dirty) {
-      this.projection
-        .translate([this.cur.cx, this.cur.cy])
-        .scale(this.cur.r * this.cur.zoom)
-        .rotate([-this.center[0], -this.center[1]]);
-      this._prep();
-      this._drawBase();
-      this._drawRegions();
+    // On a slow device, redraw the world on every other frame while it
+    // moves. The particles keep their own pace on top.
+    const slow = this.frameMs > 24;
+    const skip = slow && moving && !ending && !this.dirty && this.frameNo % 2 === 1;
+    const spinning = this.spin && !this.centerTween;
+    const spinSkip = slow && spinning && !moving && !this.dirty && this.frameNo % 2 === 1;
+
+    if (spinning && !spinSkip) {
+      const step = slow ? dt * 2 : dt;
+      this.center = [((this.center[0] + step * 5 + 540) % 360) - 180, this.center[1]];
+      moving = true;
     }
-    if (!this.reduced || moving || this.dirty) this._drawFx();
+
+    const settle = this.wasMoving && !moving && !spinning;
+    if ((moving && !skip) || this.dirty || settle) {
+      this._prep();
+      // Fewer points while moving, or when the globe is small.
+      const coarse = moving || this.v.R < 230;
+      this._drawBase(coarse ? 2 : 1, !moving);
+      this._drawRegions(coarse ? 2 : 1);
+      this._drawFx(dt);
+    } else if (!this.reduced) {
+      this._drawFx(dt);
+    }
+    this.wasMoving = moving || spinning;
     this.dirty = false;
   }
 
@@ -502,10 +688,9 @@ export class Globe {
     return mixRgb(base, level, c.impacts * (0.45 + 0.4 * c.era));
   }
 
-  _drawBase() {
+  _drawBase(step, withBorders) {
     const ctx = this.bctx;
-    const { cx, cy } = this.cur;
-    const R = this.cur.r * this.cur.zoom;
+    const { cx, cy, R } = this.v;
     ctx.clearRect(0, 0, this.w, this.h);
 
     // Atmosphere.
@@ -530,24 +715,26 @@ export class Globe {
     ctx.fill();
 
     ctx.beginPath();
-    this.bpath(this.graticule);
+    this._trace(ctx, this.shapes.graticule);
     ctx.strokeStyle = 'rgba(150,200,230,0.07)';
     ctx.lineWidth = 0.6;
     ctx.stroke();
 
     ctx.beginPath();
-    this.bpath(this.land);
+    this._trace(ctx, this.shapes.land, step);
     ctx.fillStyle = '#243846';
-    ctx.fill();
+    ctx.fill('evenodd');
     ctx.strokeStyle = 'rgba(170,212,235,0.5)';
     ctx.lineWidth = 0.7;
     ctx.stroke();
 
-    ctx.beginPath();
-    this.bpath(this.borders);
-    ctx.strokeStyle = 'rgba(160,205,230,0.09)';
-    ctx.lineWidth = 0.5;
-    ctx.stroke();
+    if (withBorders) {
+      ctx.beginPath();
+      this._trace(ctx, this.shapes.borders, step);
+      ctx.strokeStyle = 'rgba(160,205,230,0.1)';
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
 
     // Shade towards the edge so it reads as a ball.
     const s = ctx.createRadialGradient(cx, cy, R * 0.62, cx, cy, R);
@@ -565,19 +752,18 @@ export class Globe {
     ctx.stroke();
   }
 
-  _drawRegions() {
+  _drawRegions(step) {
     const ctx = this.mctx;
     const c = this.cur;
-    const path = this.mpath;
     ctx.clearRect(0, 0, this.w, this.h);
     ctx.lineJoin = 'round';
 
     if (c.elnino > 0.01) {
-      const n = this.elnino.length;
-      this.elnino.forEach((poly, i) => {
+      const n = this.shapes.elnino.length;
+      this.shapes.elnino.forEach((shape, i) => {
         const t = i / (n - 1);
         ctx.beginPath();
-        path(poly);
+        this._trace(ctx, shape);
         ctx.fillStyle = rgba(mixRgb([255, 96, 40], [255, 214, 130], t), (0.07 + 0.05 * t) * c.elnino);
         ctx.fill();
       });
@@ -586,9 +772,9 @@ export class Globe {
     if (c.frost > 0.01 && c.impacts < 0.99) {
       const a = c.frost * (1 - c.impacts);
       ctx.beginPath();
-      path(this.regions.europe);
+      this._trace(ctx, this.shapes.europe, step);
       ctx.fillStyle = rgba([176, 226, 255], 0.5 * a);
-      ctx.fill();
+      ctx.fill('evenodd');
       ctx.strokeStyle = rgba([220, 244, 255], 0.85 * a);
       ctx.lineWidth = 1;
       ctx.stroke();
@@ -596,7 +782,7 @@ export class Globe {
 
     if (c.impacts > 0.01) {
       const draw = (key, midLevel, endLevel, id) => {
-        const f = this.regions[key];
+        const shape = this.shapes[key];
         let alpha = c.impacts;
         if (midLevel === 0) alpha *= c.era;
         if (endLevel === 0) alpha *= 1 - c.era;
@@ -606,8 +792,8 @@ export class Globe {
         const faded = this.selected && this.selected !== 'worldwide' && !isSel;
         const k = faded ? 0.32 : 1;
         ctx.beginPath();
-        path(f);
-        if (f.geometry.type === 'LineString') {
+        this._trace(ctx, shape, step);
+        if (!shape.closed) {
           ctx.lineCap = 'round';
           ctx.strokeStyle = rgba(col, 0.28 * alpha * k);
           ctx.lineWidth = clamp(c.zoom * c.r * 0.045, 7, 18);
@@ -619,7 +805,7 @@ export class Globe {
         }
         const ocean = key === 'northAtlantic';
         ctx.fillStyle = rgba(col, (ocean ? 0.34 : 0.82) * alpha * k);
-        ctx.fill();
+        ctx.fill('evenodd');
         ctx.strokeStyle = rgba(isSel ? [255, 255, 255] : mixRgb(col, [255, 255, 255], 0.35), (isSel ? 0.95 : 0.6) * alpha * k);
         ctx.lineWidth = isSel ? 1.6 : 0.9;
         ctx.stroke();
@@ -636,12 +822,11 @@ export class Globe {
     }
   }
 
-  _drawFx() {
+  _drawFx(dt) {
     const ctx = this.fctx;
     const c = this.cur;
     ctx.clearRect(0, 0, this.w, this.h);
     if (!this.ready) return;
-    this._prep();
     const t = this.time;
     const pt = [0, 0, 0];
 
@@ -659,61 +844,7 @@ export class Globe {
       ctx.globalAlpha = 1;
     }
 
-    // The current.
-    if (c.currents > 0.01) {
-      const dt = this.reduced ? 0 : 1 / 60;
-      const flow = 0.2 + 0.8 * c.strength;
-      const active = 0.22 + 0.78 * c.strength;
-      const bright = (0.5 + 0.5 * c.strength) * c.currents;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.lineCap = 'round';
-      const lw = clamp(this._R / 230, 0.9, 1.9);
-      const pts = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
-      for (const p of this.particles) {
-        p.u += dt * 0.042 * p.speed * flow;
-        if (p.u > 1) { p.u -= 1; p.off = (Math.random() * 2 - 1) * (0.35 + Math.random() * 0.65); }
-        // Fewer particles as the circulation weakens.
-        const act = clamp((active - p.rank) * 6 + 0.5, 0, 1);
-        if (act <= 0.01) continue;
-        const g = p.path.geom;
-        const warm = p.path.tone === 'warm';
-        const fade = clamp(p.u / 0.05, 0, 1) * clamp((1 - p.u) / 0.07, 0, 1);
-        const alpha = bright * act * fade * (warm ? 1 : 0.8);
-        if (alpha < 0.02) continue;
-        const width = (warm ? 1.5 : 1.25) * (0.75 + 0.9 * Math.sin(Math.PI * p.u));
-        let ok = true;
-        for (let s = 0; s < 4; s++) {
-          const u = p.u - s * 0.0052;
-          if (u <= 0) { ok = s > 1; pts[s][2] = -1; continue; }
-          const fi = u * (g.count - 1);
-          const i = fi | 0;
-          const f = fi - i;
-          const j = Math.min(g.count - 1, i + 1);
-          const off = (p.off + 0.28 * Math.sin(u * 46 + p.phase + t * 0.5)) * width;
-          const lon = lerp(g.lon[i], g.lon[j], f) + off * lerp(g.nLon[i], g.nLon[j], f);
-          const lat = lerp(g.lat[i], g.lat[j], f) + off * lerp(g.nLat[i], g.nLat[j], f);
-          if (!this._project(lon, lat, pts[s])) { ok = false; break; }
-        }
-        if (!ok || pts[1][2] < 0) continue;
-        const ramp = warm ? WARM_RAMP : COLD_RAMP;
-        const ri = clamp(p.u * (ramp.length - 1), 0, ramp.length - 1.001);
-        const col = mixRgb(ramp[ri | 0], ramp[(ri | 0) + 1], ri - (ri | 0));
-        const limb = clamp(pts[0][2] * 3, 0.15, 1);
-        ctx.strokeStyle = rgba(col, alpha * limb * 0.5);
-        ctx.lineWidth = lw;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let s = 1; s < 4; s++) if (pts[s][2] >= 0) ctx.lineTo(pts[s][0], pts[s][1]);
-        ctx.stroke();
-        ctx.strokeStyle = rgba(col, alpha * limb);
-        ctx.lineWidth = lw * 1.25;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        ctx.lineTo(pts[1][0], pts[1][1]);
-        ctx.stroke();
-      }
-      ctx.globalCompositeOperation = 'source-over';
-    }
+    if (c.currents > 0.01) this._drawCurrent(ctx, this.reduced ? 0 : dt);
 
     // Numbered markers for the four steps of the conveyor.
     if (c.markers > 0.02) {
@@ -746,7 +877,7 @@ export class Globe {
 
     // Pins on the regions of the impact maps.
     if (c.impacts > 0.4 && this.interactive) {
-      const big = this._R > 250;
+      const big = this.v.R > 250;
       ctx.font = '500 12px "IBM Plex Mono", ui-monospace, monospace';
       ctx.textBaseline = 'middle';
       for (const id of this._regionList()) {
@@ -771,8 +902,7 @@ export class Globe {
         ctx.lineWidth = 1.5;
         ctx.stroke();
         if (sel || (big && !this.selected)) {
-          const label = (this.labels && this.labels[id]) || id;
-          const text = label.toUpperCase();
+          const text = (this.labels[id] || id).toUpperCase();
           const w = ctx.measureText(text).width;
           const right = x + 12 + w + 8 < this.w - 8;
           ctx.textAlign = right ? 'left' : 'right';
@@ -784,5 +914,98 @@ export class Globe {
         }
       }
     }
+  }
+
+  // The current: hundreds of short streaks, sorted into a few groups by
+  // colour and brightness so each group is drawn in one go.
+  _drawCurrent(ctx, dt) {
+    const c = this.cur;
+    const v = this.v;
+    const t = this.time;
+    const flow = 0.2 + 0.8 * c.strength;
+    const active = 0.22 + 0.78 * c.strength;
+    const bright = (0.5 + 0.5 * c.strength) * c.currents;
+    const buckets = this.buckets;
+    for (const b of buckets) b.length = 0;
+    const xs = [0, 0, 0, 0];
+    const ys = [0, 0, 0, 0];
+
+    for (const p of this.particles) {
+      p.u += dt * 0.042 * p.speed * flow;
+      if (p.u > 1) {
+        p.u -= 1;
+        p.off = (Math.random() * 2 - 1) * (0.35 + Math.random() * 0.65);
+      }
+      // Fewer particles as the circulation weakens.
+      const act = clamp((active - p.rank) * 6 + 0.5, 0, 1);
+      if (act <= 0.01) continue;
+      const fade = clamp(p.u / 0.05, 0, 1) * clamp((1 - p.u) / 0.07, 0, 1);
+      let alpha = bright * act * fade * (p.warm ? 1 : 0.8);
+      if (alpha < 0.03) continue;
+      const g = p.path.geom;
+      const width = (p.warm ? 1.5 : 1.25) * (0.75 + 0.9 * Math.sin(Math.PI * p.u));
+      let count = 0;
+      let depth = 0;
+      for (let s = 0; s < 4; s++) {
+        const u = p.u - s * 0.0052;
+        if (u <= 0) break;
+        const fi = u * (g.count - 1);
+        const i = fi | 0;
+        const f = fi - i;
+        const j = Math.min(g.count - 1, i + 1);
+        const off = (p.off + 0.28 * Math.sin(u * 46 + p.phase + t * 0.5)) * width;
+        const lon = (g.lon[i] + (g.lon[j] - g.lon[i]) * f + off * (g.nLon[i] + (g.nLon[j] - g.nLon[i]) * f)) * RAD;
+        const lat = (g.lat[i] + (g.lat[j] - g.lat[i]) * f + off * (g.nLat[i] + (g.nLat[j] - g.nLat[i]) * f)) * RAD;
+        const cl = Math.cos(lat);
+        const x = cl * Math.cos(lon);
+        const y = cl * Math.sin(lon);
+        const z = Math.sin(lat);
+        const d = x * v.ox + y * v.oy + z * v.oz;
+        if (d < 0.02) break;
+        if (s === 0) depth = d;
+        xs[s] = v.cx + v.R * (x * v.ex + y * v.ey);
+        ys[s] = v.cy - v.R * (x * v.nx + y * v.ny + z * v.nz);
+        count++;
+      }
+      if (count < 2) continue;
+      alpha *= clamp(depth * 3, 0.15, 1);
+      const ci = Math.min(RAMP_STEPS - 1, (p.u * RAMP_STEPS) | 0);
+      const ai = Math.min(ALPHA_STEPS - 1, (alpha * ALPHA_STEPS) | 0);
+      const b = buckets[((p.warm ? 0 : 1) * RAMP_STEPS + ci) * ALPHA_STEPS + ai];
+      b.push(count, xs[0], ys[0], xs[1], ys[1], xs[2], ys[2], xs[3], ys[3]);
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    const lw = clamp(v.R / 230, 0.9, 1.9);
+    for (let bi = 0; bi < buckets.length; bi++) {
+      const b = buckets[bi];
+      if (!b.length) continue;
+      const ai = bi % ALPHA_STEPS;
+      const ci = ((bi / ALPHA_STEPS) | 0) % RAMP_STEPS;
+      const tone = (bi / (ALPHA_STEPS * RAMP_STEPS)) | 0;
+      const col = this.rampCss[tone][ci];
+      const alpha = (ai + 0.7) / ALPHA_STEPS;
+      // The tails, faint.
+      ctx.beginPath();
+      for (let k = 0; k < b.length; k += 9) {
+        const n = b[k];
+        ctx.moveTo(b[k + 1], b[k + 2]);
+        for (let s = 1; s < n; s++) ctx.lineTo(b[k + 1 + s * 2], b[k + 2 + s * 2]);
+      }
+      ctx.strokeStyle = rgba(col, alpha * 0.55);
+      ctx.lineWidth = lw;
+      ctx.stroke();
+      // The heads, bright.
+      ctx.beginPath();
+      for (let k = 0; k < b.length; k += 9) {
+        ctx.moveTo(b[k + 1], b[k + 2]);
+        ctx.lineTo(b[k + 3], b[k + 4]);
+      }
+      ctx.strokeStyle = rgba(col, alpha);
+      ctx.lineWidth = lw * 1.3;
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
 }
